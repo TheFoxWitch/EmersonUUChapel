@@ -580,12 +580,9 @@ function emerson_schedule_sheet_edit_url( string $url = '' ): string {
 }
 
 /**
- * Edit link for the sheet owner / designated roster viewers (not public).
+ * Edit link under the month grid (public; Google still enforces sheet permissions).
  */
 function emerson_schedule_planning_link_html(): string {
-	if ( ! emerson_schedule_can_view_roster() ) {
-		return '';
-	}
 	$url = emerson_schedule_sheet_edit_url();
 	if ( $url === '' ) {
 		return '';

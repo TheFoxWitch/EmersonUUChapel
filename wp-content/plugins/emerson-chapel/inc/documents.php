@@ -371,8 +371,19 @@ function emerson_documents_category_save(): ?string {
 }
 
 function emerson_documents_admin_save(): ?string {
-	if ( ! current_user_can( 'edit_pages' ) || ( empty( $_POST['emerson_documents_save'] ) && empty( $_POST['doc_move'] ) ) ) {
+	if ( ! current_user_can( 'edit_pages' ) ) {
 		return null;
+	}
+	// FormData from the AJAX screen often omits the clicked submit button.
+	// Accept a save when the list form posted its action + doc_list instead.
+	$saving = ! empty( $_POST['emerson_documents_save'] ) || ! empty( $_POST['doc_move'] );
+	if ( ! $saving ) {
+		$ajax_save = isset( $_POST['action'] ) && 'emerson_documents_save' === (string) wp_unslash( $_POST['action'] );
+		$has_list  = isset( $_POST['doc_list'] ) && (string) wp_unslash( $_POST['doc_list'] ) !== '';
+		if ( ! $ajax_save || ! $has_list ) {
+			return null;
+		}
+		$_POST['emerson_documents_save'] = '1';
 	}
 	check_admin_referer( 'emerson_documents_save' );
 	$list = isset( $_POST['doc_list'] ) ? sanitize_key( wp_unslash( (string) $_POST['doc_list'] ) ) : '';

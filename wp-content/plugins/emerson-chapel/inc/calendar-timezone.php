@@ -10,6 +10,27 @@
 declare( strict_types=1 );
 
 /**
+ * Church Admin’s month calendar embeds a security nonce and refreshes via admin-ajax.
+ * If W3 Total Cache page-caches Home / Calendar / Schedule, visitors get a stale nonce,
+ * AJAX returns `-1`, and the grid looks empty (no Sundays, no recurring events).
+ */
+function emerson_calendar_do_not_cache_page(): void {
+	if ( is_admin() ) {
+		return;
+	}
+	$needs = is_front_page()
+		|| is_page( array( 'calendar', 'schedule' ) )
+		|| is_page( array( 70, 437 ) );
+	if ( ! $needs ) {
+		return;
+	}
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		define( 'DONOTCACHEPAGE', true );
+	}
+}
+add_action( 'template_redirect', 'emerson_calendar_do_not_cache_page', 1 );
+
+/**
  * Y-m-d in the WordPress timezone (Settings → General).
  */
 function emerson_calendar_site_today(): string {

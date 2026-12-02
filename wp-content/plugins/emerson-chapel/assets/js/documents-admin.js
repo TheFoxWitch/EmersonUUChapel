@@ -168,14 +168,28 @@
 				return;
 			}
 			var submitter = event.submitter;
-			var data = new FormData(form);
-			if (submitter && submitter.name) {
-				data.set(submitter.name, submitter.value);
+			// FormData omits submit buttons unless a submitter is passed; some
+			// browsers also leave event.submitter null (e.g. Enter in a field).
+			var data;
+			try {
+				data = submitter ? new FormData(form, submitter) : new FormData(form);
+			} catch (err) {
+				data = new FormData(form);
+				if (submitter && submitter.name) {
+					data.set(submitter.name, submitter.value);
+				}
 			}
-			var move = submitter && submitter.name === 'doc_move' ? submitter.value : '';
+			if (!data.has('emerson_documents_save') && !data.has('doc_move')) {
+				var hasNewFile = form.querySelector('[name="new_file"]');
+				data.set(
+					'emerson_documents_save',
+					hasNewFile && hasNewFile.files && hasNewFile.files.length ? 'add' : '1'
+				);
+			}
+			var move = submitter && submitter.name === 'doc_move' ? submitter.value : (data.get('doc_move') || '');
 			var moveId = '';
 			if (move) {
-				moveId = submitter.getAttribute('data-id') || '';
+				moveId = (submitter && submitter.getAttribute('data-id')) || data.get('doc_move_id') || '';
 				data.set('doc_move_id', moveId);
 				if (!moveRow(form, moveId, move)) {
 					return;
@@ -192,12 +206,34 @@
 			}
 			form.dataset.busy = '1';
 			showStatus(form, 'Saving…', false);
+			if (!settings.ajaxUrl) {
+				form.dataset.busy = '';
+				showStatus(form, 'Could not save. Reload the page and try again.', true);
+				return;
+			}
 			window.fetch(settings.ajaxUrl, {
 				method: 'POST',
 				body: data,
 				credentials: 'same-origin'
 			}).then(function (response) {
-				return response.json();
+				return response.text().then(function (text) {
+					var payload = null;
+					try {
+						payload = text ? JSON.parse(text) : null;
+					} catch (parseErr) {
+						var hint = 'Could not save.';
+						if (text && text.indexOf('Are you sure') !== -1) {
+							hint = 'Security check expired. Reload the page and try again.';
+						} else if (text === '0' || text === '-1') {
+							hint = 'Could not save. You may need to log in again.';
+						}
+						throw new Error(hint);
+					}
+					if (!response.ok && !(payload && typeof payload.success === 'boolean')) {
+						throw new Error('Could not save.');
+					}
+					return payload;
+				});
 			}).then(function (payload) {
 				form.dataset.busy = '';
 				if (!payload || !payload.success) {
@@ -246,12 +282,12 @@
 				}
 				fitLists();
 				showStatus(form, payload.data.message || 'Saved.', false);
-			}).catch(function () {
+			}).catch(function (err) {
 				form.dataset.busy = '';
 				if (move) {
 					moveRow(form, moveId, move === 'up' ? 'down' : 'up');
 				}
-				showStatus(form, 'Could not save.', true);
+				showStatus(form, (err && err.message) || 'Could not save.', true);
 			});
 		});
 	});

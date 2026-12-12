@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Emerson Chapel
  * Description: Chapel features that should survive a theme switch: Sunday Location, Documents, Modals, members tools, newsletter, foil background, and related CSS/JS.
- * Version: 1.0.0
+ * Version: 1.0.5
  * Author: Emerson UU Chapel
  * Text Domain: emerson-chapel
  */

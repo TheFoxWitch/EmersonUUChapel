@@ -259,12 +259,13 @@
 	}
 
 	// Serving dates: positions appear when a date is ticked, and Mark all / Clear all follow.
+	// Church Admin 5.10+ uses a week calendar (td.ca-na-service); older markup used .church-admin-form-group.
 	document.addEventListener('change', function (event) {
 		var box = event.target;
 		if (!box.matches || !box.matches('input[name="can_serve[]"]')) {
 			return;
 		}
-		var group = box.closest ? box.closest('.church-admin-form-group') : null;
+		var group = box.closest ? (box.closest('td') || box.closest('.church-admin-form-group')) : null;
 		var roles = group ? group.querySelector('.emerson-serve-roles') : null;
 		if (!roles) {
 			return;
@@ -272,7 +273,14 @@
 		roles.hidden = !box.checked;
 		roles.querySelectorAll('input').forEach(function (input) {
 			input.disabled = !box.checked;
+			if (!box.checked) {
+				input.checked = false;
+			}
 		});
+		var cell = box.closest ? box.closest('td') : null;
+		if (cell) {
+			cell.classList.toggle('emerson-can-serve', box.checked);
+		}
 	});
 	document.addEventListener('click', function (event) {
 		var button = event.target.closest ? event.target.closest('[data-emerson-serve-all]') : null;

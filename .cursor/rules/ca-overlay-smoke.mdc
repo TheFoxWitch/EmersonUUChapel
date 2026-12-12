@@ -1,0 +1,27 @@
+---
+description: After Church Admin updates, run the Emerson overlay smoke suite
+alwaysApply: true
+---
+
+# Church Admin / Emerson overlay smoke tests
+
+When the user updates **Church Admin Premium** (or asks to “run the smoke tests” after a CA update), run the local suite from the repo root:
+
+```bash
+./scripts/ca-overlay-smoke.sh
+```
+
+Requires Docker Compose up (`localhost:8080`). Optional: `BASE_URL=…` `AUTH_USER_ID=…` (default auth user `46`).
+
+## What it covers
+
+Calendar (logged out + in), Planning Calendar link, month/day AJAX, PDFs, iCal, Members directory/serving, Register **Edit information**, Service Schedule hooks, homepage, newcomer page.
+
+## Expectations agents must not “fix”
+
+- **Edit Planning Calendar is public** (visible logged out and logged in). Google still enforces who can edit the sheet. Do **not** treat a logged-out Planning Calendar link as a failure or hide it again unless the church asks.
+- Do **not** edit `church-admin-premium/`, `church-admin/`, or `our-church-app-setup/`. Overlay fixes stay in `emerson-chapel/`.
+
+## Reporting
+
+Summarize PASS/FAIL counts and name any real failures. A zero-fail run means the CA update did not break Emerson overlays for those paths.

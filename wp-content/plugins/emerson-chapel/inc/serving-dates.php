@@ -510,6 +510,82 @@ add_filter(
 			$output
 		);
 
+		$shown   = emerson_serving_form_dates();
+		$choices = emerson_serving_role_choices();
+		$bulk    = '<p class="emerson-serve-bulk">'
+			. '<button type="button" data-emerson-serve-all="mark">Mark all</button> '
+			. '<button type="button" data-emerson-serve-all="clear">Clear all</button>'
+			. '</p>';
+
+		/*
+		 * Church Admin Premium 5.10+ replaced the flat checkbox list with a week calendar
+		 * (ca-na-calendar). Tick = can't serve there. Emerson still uses tick = can serve,
+		 * so rewrite that calendar; leave the old list path for older CA markup.
+		 */
+		if ( str_contains( $output, 'ca-na-calendar' ) ) {
+			$output = str_replace(
+				array(
+					'Tick each day you can\'t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
+					'Tick each day you can’t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
+					'Tick each day you can&#039;t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
+					'Tick each day you can&#39;t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
+				),
+				'Tick each highlighted Sunday you can serve. Clear all means you cannot serve on any of these Sundays. Choose positions under a Sunday after you tick it.',
+				$output
+			);
+			// Whole-week boxes are CA "unavailable" controls; Emerson only tracks service dates.
+			$output = preg_replace(
+				'#<input type="checkbox" class="unavailable ca-na-week" name="dates\[\]"[^>]*>#',
+				'',
+				$output
+			) ?? $output;
+			$output = preg_replace_callback(
+				'#<label><input type="checkbox" class="unavailable ca-na-date" name="dates\[\]" value="(\d{4}-\d{2}-\d{2})"[^>]*>\s*<span class="ca-na-day">(\d+)</span></label>#',
+				static function ( array $m ) use ( $shown, $can_serve, $choices, $saved_roles ): string {
+					$date = $m[1];
+					$day  = $m[2];
+					if ( ! in_array( $date, $shown, true ) ) {
+						return '<span class="ca-na-day">' . esc_html( $day ) . '</span>';
+					}
+					$id      = 'can-serve-' . $date;
+					$open    = in_array( $date, $can_serve, true );
+					$checked = $open ? ' checked="checked"' : '';
+					$html    = '<label for="' . esc_attr( $id ) . '"><input type="checkbox" class="unavailable ca-na-date" name="can_serve[]" id="'
+						. esc_attr( $id ) . '" value="' . esc_attr( $date ) . '"' . $checked
+						. ' aria-label="' . esc_attr( mysql2date( get_option( 'date_format' ), $date ) . ' (can serve)' ) . '" />'
+						. '<span class="ca-na-day">' . esc_html( $day ) . '</span></label>';
+					if ( function_exists( 'emerson_sunday_exception' ) ) {
+						$ex = emerson_sunday_exception( $date );
+						if ( is_array( $ex ) ) {
+							$mark = 'cancelled' === ( $ex['status'] ?? '' ) ? 'service cancelled' : ( 'moved' === ( $ex['status'] ?? '' ) ? 'moved' : '' );
+							if ( $mark !== '' ) {
+								$html .= ' <em>(' . esc_html( $mark ) . ')</em>';
+							}
+						}
+					}
+					$picked = $saved_roles[ $date ] ?? array();
+					$html  .= '<div class="emerson-serve-roles"' . ( $open ? '' : ' hidden' ) . '>';
+					foreach ( $choices as $key => $label ) {
+						$role_id = 'serve-role-' . $date . '-' . $key;
+						$html   .= '<label class="emerson-serve-roles__item" for="' . esc_attr( $role_id ) . '">';
+						$html   .= '<input type="checkbox" name="serve_roles[' . esc_attr( $date ) . '][]" id="' . esc_attr( $role_id ) . '" value="' . esc_attr( $key ) . '"';
+						if ( in_array( $key, $picked, true ) ) {
+							$html .= ' checked="checked"';
+						}
+						if ( ! $open ) {
+							$html .= ' disabled="disabled"';
+						}
+						$html .= '> ' . esc_html( $label ) . '</label>';
+					}
+					$html .= '</div>';
+					return $html;
+				},
+				$output
+			) ?? $output;
+			$output = preg_replace( '#(<div class="ca-na-scroll">)#', $bulk . '$1', $output, 1 ) ?? $output;
+			return $output;
+		}
+
 		$output = preg_replace_callback(
 			'#<input type="checkbox" name="dates\[\]"\s*(?:checked="checked"\s*)?value="(\d{4}-\d{2}-\d{2})" /> <label>#',
 			static function ( array $m ) use ( $can_serve ): string {
@@ -526,17 +602,16 @@ add_filter(
 		// Church Admin still prints every service (including orphan Mondays). When
 		// the filter is on, drop dates it does not allow before role boxes are added.
 		if ( emerson_monday_filter_enabled() ) {
-			$allowed_dates = emerson_serving_form_dates();
-			$output        = preg_replace_callback(
+			$output = preg_replace_callback(
 				'#<div class="church-admin-form-group"><input type="checkbox" name="can_serve\[\]" id="can-serve-(\d{4}-\d{2}-\d{2})"[^>]*> <label for="can-serve-\1">.*?</label></div>#s',
-				static function ( array $m ) use ( $allowed_dates ): string {
-					return in_array( $m[1], $allowed_dates, true ) ? $m[0] : '';
+				static function ( array $m ) use ( $shown ): string {
+					return in_array( $m[1], $shown, true ) ? $m[0] : '';
 				},
 				$output
 			) ?? $output;
 		}
 		if ( function_exists( 'emerson_sunday_exception' ) ) {
-			foreach ( emerson_serving_form_dates() as $serve_date ) {
+			foreach ( $shown as $serve_date ) {
 				$ex = emerson_sunday_exception( $serve_date );
 				if ( ! is_array( $ex ) ) {
 					continue;
@@ -554,12 +629,11 @@ add_filter(
 			}
 		}
 
-		$choices = emerson_serving_role_choices();
-		$output  = preg_replace_callback(
+		$output = preg_replace_callback(
 			'#(<div class="church-admin-form-group"><input type="checkbox" name="can_serve\[\]" id="can-serve-(\d{4}-\d{2}-\d{2})"[^>]*> <label for="can-serve-\2">.*?</label>)#s',
 			static function ( array $match ) use ( $choices, $saved_roles, $can_serve ): string {
-				$date = $match[2];
-				$open = in_array( $date, $can_serve, true );
+				$date   = $match[2];
+				$open   = in_array( $date, $can_serve, true );
 				$picked = $saved_roles[ $date ] ?? array();
 				$roles  = '<div class="emerson-serve-roles"' . ( $open ? '' : ' hidden' ) . '>';
 				foreach ( $choices as $key => $label ) {
@@ -580,10 +654,6 @@ add_filter(
 			$output
 		);
 
-		$bulk = '<p class="emerson-serve-bulk">'
-			. '<button type="button" data-emerson-serve-all="mark">Mark all</button> '
-			. '<button type="button" data-emerson-serve-all="clear">Clear all</button>'
-			. '</p>';
 		$output = preg_replace( '#(<div class="church-admin-form-group"><input type="checkbox" name="can_serve\[\]")#', $bulk . '$1', $output, 1 );
 
 		return $output;

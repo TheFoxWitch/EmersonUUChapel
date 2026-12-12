@@ -369,6 +369,63 @@ function emerson_serving_save_roles( int $people_id, array $shown, array $ticked
 	}
 }
 
+/**
+ * Classic Sunday checklist (pre–CA 5.10 week calendar): one row per service date,
+ * optional positions, Mark all / Clear all. Used to replace ca-na-calendar markup.
+ *
+ * @param list<string>             $shown
+ * @param list<string>             $can_serve
+ * @param array<string, string>    $choices
+ * @param array<string, list<string>> $saved_roles
+ */
+function emerson_serving_list_markup( array $shown, array $can_serve, array $choices, array $saved_roles ): string {
+	$html  = '<p class="emerson-serve-help">Tick the Sundays you can serve. Clear all means you cannot serve on any of these Sundays. After you tick a Sunday, you can offer positions under it.</p>';
+	$html .= '<p class="emerson-serve-bulk">'
+		. '<button type="button" data-emerson-serve-all="mark">Mark all</button> '
+		. '<button type="button" data-emerson-serve-all="clear">Clear all</button>'
+		. '</p>';
+	$html .= '<div class="emerson-serve-list">';
+	foreach ( $shown as $date ) {
+		$id      = 'can-serve-' . $date;
+		$open    = in_array( $date, $can_serve, true );
+		$checked = $open ? ' checked="checked"' : '';
+		$label   = mysql2date( get_option( 'date_format' ), $date );
+		$note    = '';
+		if ( function_exists( 'emerson_sunday_exception' ) ) {
+			$ex = emerson_sunday_exception( $date );
+			if ( is_array( $ex ) ) {
+				$mark = 'cancelled' === ( $ex['status'] ?? '' ) ? 'service cancelled' : ( 'moved' === ( $ex['status'] ?? '' ) ? 'moved' : '' );
+				if ( $mark !== '' ) {
+					$note = ' <em>(' . esc_html( $mark ) . ')</em>';
+				}
+			}
+		}
+		$html .= '<div class="church-admin-form-group emerson-serve-date">';
+		$html .= '<input type="checkbox" name="can_serve[]" id="' . esc_attr( $id ) . '" value="' . esc_attr( $date ) . '"' . $checked . ' /> ';
+		$html .= '<label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>' . $note;
+		$picked = $saved_roles[ $date ] ?? array();
+		$html  .= '<div class="emerson-serve-roles"' . ( $open ? '' : ' hidden' ) . '>';
+		foreach ( $choices as $key => $role_label ) {
+			$role_id = 'serve-role-' . $date . '-' . $key;
+			$html   .= '<label class="emerson-serve-roles__item" for="' . esc_attr( $role_id ) . '">';
+			$html   .= '<input type="checkbox" name="serve_roles[' . esc_attr( $date ) . '][]" id="' . esc_attr( $role_id ) . '" value="' . esc_attr( $key ) . '"';
+			if ( in_array( $key, $picked, true ) ) {
+				$html .= ' checked="checked"';
+			}
+			if ( ! $open ) {
+				$html .= ' disabled="disabled"';
+			}
+			$html .= '> ' . esc_html( $role_label ) . '</label>';
+		}
+		$html .= '</div></div>';
+	}
+	if ( ! $shown ) {
+		$html .= '<p class="emerson-serve-empty">No upcoming service dates are listed right now.</p>';
+	}
+	$html .= '</div>';
+	return $html;
+}
+
 /** The person Church Admin's form is for: someone an admin picked with "Choose person", otherwise the member. */
 function emerson_serving_person(): ?object {
 	global $wpdb;
@@ -449,12 +506,20 @@ add_filter(
 		$saved_roles = emerson_serving_saved_roles( (int) $person->people_id );
 		$name = esc_html( emerson_account_name( null, $person ) );
 
-		$output = str_replace(
-			'<form action="" method="POST">',
-			'<form action="' . esc_url( get_permalink() . '#dates-unavailable' ) . '" method="POST">'
-			. wp_nonce_field( 'emerson_serving_save', 'emerson_serving_nonce', true, false ),
-			$output
-		);
+		$form_open = '<form action="' . esc_url( get_permalink() . '#dates-unavailable' ) . '" method="POST">'
+			. wp_nonce_field( 'emerson_serving_save', 'emerson_serving_nonce', true, false );
+		// CA 5.10+ save form uses class="ca-na-form"; older markup was a plain POST form.
+		if ( str_contains( $output, 'class="ca-na-form"' ) ) {
+			$output = preg_replace(
+				'#<form action="" method="POST" class="ca-na-form">#',
+				'<form action="' . esc_url( get_permalink() . '#dates-unavailable' ) . '" method="POST" class="ca-na-form">'
+				. wp_nonce_field( 'emerson_serving_save', 'emerson_serving_nonce', true, false ),
+				$output,
+				1
+			) ?? $output;
+		} else {
+			$output = str_replace( '<form action="" method="POST">', $form_open, $output );
+		}
 		$output = str_replace(
 			array( '<h2>Non availability</h2>', '<h2>Unavailable dates saved</h2>', '<h3>Please choose dates you are NOT available to serve on service schedules</h3>' ),
 			array( '<h2 id="dates-unavailable">Serving dates</h2>', '<h2 id="dates-unavailable">Your serving dates are saved</h2>', '<h3>Tick the dates you can serve</h3>' ),
@@ -518,72 +583,28 @@ add_filter(
 			. '</p>';
 
 		/*
-		 * Church Admin Premium 5.10+ replaced the flat checkbox list with a week calendar
-		 * (ca-na-calendar). Tick = can't serve there. Emerson still uses tick = can serve,
-		 * so rewrite that calendar; leave the old list path for older CA markup.
+		 * Church Admin Premium 5.10+ ships a week calendar (tick = can't serve). Emerson
+		 * keeps the classic Sunday checklist (tick = can serve) and swaps the calendar out.
 		 */
 		if ( str_contains( $output, 'ca-na-calendar' ) ) {
-			$output = str_replace(
-				array(
-					'Tick each day you can\'t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
-					'Tick each day you can’t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
-					'Tick each day you can&#039;t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
-					'Tick each day you can&#39;t serve, or tick the box at the start of a row for the whole week. Highlighted days have a service planned.',
-				),
-				'Tick each highlighted Sunday you can serve. Clear all means you cannot serve on any of these Sundays. Choose positions under a Sunday after you tick it.',
-				$output
+			$list = emerson_serving_list_markup( $shown, $can_serve, $choices, $saved_roles );
+			$replaced = preg_replace(
+				'#<p class="ca-na-help">.*?</script>#s',
+				$list,
+				$output,
+				1
 			);
-			// Whole-week boxes are CA "unavailable" controls; Emerson only tracks service dates.
-			$output = preg_replace(
-				'#<input type="checkbox" class="unavailable ca-na-week" name="dates\[\]"[^>]*>#',
-				'',
-				$output
-			) ?? $output;
-			$output = preg_replace_callback(
-				'#<label><input type="checkbox" class="unavailable ca-na-date" name="dates\[\]" value="(\d{4}-\d{2}-\d{2})"[^>]*>\s*<span class="ca-na-day">(\d+)</span></label>#',
-				static function ( array $m ) use ( $shown, $can_serve, $choices, $saved_roles ): string {
-					$date = $m[1];
-					$day  = $m[2];
-					if ( ! in_array( $date, $shown, true ) ) {
-						return '<span class="ca-na-day">' . esc_html( $day ) . '</span>';
-					}
-					$id      = 'can-serve-' . $date;
-					$open    = in_array( $date, $can_serve, true );
-					$checked = $open ? ' checked="checked"' : '';
-					$html    = '<label for="' . esc_attr( $id ) . '"><input type="checkbox" class="unavailable ca-na-date" name="can_serve[]" id="'
-						. esc_attr( $id ) . '" value="' . esc_attr( $date ) . '"' . $checked
-						. ' aria-label="' . esc_attr( mysql2date( get_option( 'date_format' ), $date ) . ' (can serve)' ) . '" />'
-						. '<span class="ca-na-day">' . esc_html( $day ) . '</span></label>';
-					if ( function_exists( 'emerson_sunday_exception' ) ) {
-						$ex = emerson_sunday_exception( $date );
-						if ( is_array( $ex ) ) {
-							$mark = 'cancelled' === ( $ex['status'] ?? '' ) ? 'service cancelled' : ( 'moved' === ( $ex['status'] ?? '' ) ? 'moved' : '' );
-							if ( $mark !== '' ) {
-								$html .= ' <em>(' . esc_html( $mark ) . ')</em>';
-							}
-						}
-					}
-					$picked = $saved_roles[ $date ] ?? array();
-					$html  .= '<div class="emerson-serve-roles"' . ( $open ? '' : ' hidden' ) . '>';
-					foreach ( $choices as $key => $label ) {
-						$role_id = 'serve-role-' . $date . '-' . $key;
-						$html   .= '<label class="emerson-serve-roles__item" for="' . esc_attr( $role_id ) . '">';
-						$html   .= '<input type="checkbox" name="serve_roles[' . esc_attr( $date ) . '][]" id="' . esc_attr( $role_id ) . '" value="' . esc_attr( $key ) . '"';
-						if ( in_array( $key, $picked, true ) ) {
-							$html .= ' checked="checked"';
-						}
-						if ( ! $open ) {
-							$html .= ' disabled="disabled"';
-						}
-						$html .= '> ' . esc_html( $label ) . '</label>';
-					}
-					$html .= '</div>';
-					return $html;
-				},
-				$output
-			) ?? $output;
-			$output = preg_replace( '#(<div class="ca-na-scroll">)#', $bulk . '$1', $output, 1 ) ?? $output;
-			return $output;
+			if ( is_string( $replaced ) && $replaced !== $output ) {
+				return $replaced;
+			}
+			// Fallback if CA changes the help/script wrapper: drop the calendar block.
+			$replaced = preg_replace(
+				'#<div class="ca-na-scroll">.*?</div>\s*<p class="ca-na-key">.*?</p>\s*<style>.*?</style>\s*<script>.*?</script>#s',
+				$list,
+				$output,
+				1
+			);
+			return is_string( $replaced ) ? $replaced : $output;
 		}
 
 		$output = preg_replace_callback(

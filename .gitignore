@@ -11,6 +11,8 @@ service-account*.json
 
 # Local-only leftovers (not site code; phone backup must stay out of git)
 Magazines.xlsx
+Emerson Website Instructions.docx
+~$*.docx
 backups/pages/page-*-before-remove-phones.html
 
 # Full-site backups and exports: contain member emails, password hashes and the SMTP password
